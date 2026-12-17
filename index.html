@@ -220,6 +220,8 @@ label.item{cursor:pointer;margin:0;color:var(--ink);font-size:inherit;display:fl
  <div id="stT" class="ans" style="margin-bottom:12px"></div>
  <div id="liErr"></div>
  <div class="bar" style="margin-top:4px"><button class="btn" id="liBtn" style="width:100%;padding:11px">使用 Google 帳號登入</button></div>
+ <div class="bar"><button class="btn ghost" id="liBtn2" style="width:100%">登入沒反應？改用跳轉方式登入</button></div>
+ <div class="hint" id="liHint">請用 Safari 或 Chrome 直接開啟網址（不要在 LINE、Facebook 等 App 內開啟），並允許這個網站的彈出視窗。</div>
  <div class="bar"><button class="btn ghost" id="outBtn" style="width:100%">登出</button></div>
  <div class="bar"><button class="btn ghost" id="setClose" style="width:100%">關閉</button></div>
 </div></div>
@@ -287,7 +289,7 @@ function status(){
  var on=CFG.apiKey&&C;
  $("whoT").textContent=!CFG.apiKey?"單機模式":!C?"雲端連線中…":user?"☁ 已同步・"+(user.displayName||user.email):"本機資料・尚未登入";
  $("stT").textContent=!CFG.apiKey?"尚未設定 Firebase，目前是單機模式，資料只存在這個瀏覽器。":!C?"正在連線到雲端…":user?"已登入："+(user.displayName?user.displayName+"（"+user.email+"）":user.email)+"。考古題總集與其他登入的人共用，出卷紀錄和日曆只有你自己看得到。":"目前使用這個瀏覽器的本機資料。登入 Google 帳號後會切換成多人共用的雲端資料，本機資料會保留，不會自動上傳。";
- $("liBtn").style.display=on&&!user?"":"none";$("outBtn").style.display=user?"":"none";
+ $("liBtn").style.display=$("liBtn2").style.display=$("liHint").style.display=on&&!user?"":"none";$("outBtn").style.display=user?"":"none";
 }
 async function init(){
  loadL();renderAll();status();
@@ -295,6 +297,7 @@ async function init(){
  try{
   var A=await import(FB+"firebase-app.js"),F=await import(FB+"firebase-firestore.js"),U=await import(FB+"firebase-auth.js");
   var app=A.initializeApp(CFG);C={F:F,U:U,db:F.getFirestore(app),auth:U.getAuth(app)};
+  U.getRedirectResult(C.auth).catch(function(e){$("login").style.display="flex";status();$("liErr").textContent="登入失敗（"+e.code+"）"});
   U.onAuthStateChanged(C.auth,function(u){
    user=u;
    if(u){$("login").style.display="none";listen()}else{stop();renderAll()}
@@ -302,17 +305,24 @@ async function init(){
   });
  }catch(e){$("whoT").textContent="雲端連線失敗，請檢查設定"}
 }
-async function auth(){
+var authBusy=false;
+async function auth(redirect){
+ if(authBusy)return;
  $("liErr").textContent="";
  var pr=new C.U.GoogleAuthProvider();pr.setCustomParameters({prompt:"select_account"});
- try{await C.U.signInWithPopup(C.auth,pr)}
- catch(x){
-  if(x.code==="auth/popup-blocked"||x.code==="auth/operation-not-supported-in-this-environment"){try{await C.U.signInWithRedirect(C.auth,pr);return}catch(y){x=y}}
-  var m={"auth/popup-closed-by-user":"登入視窗被關閉了，請再試一次","auth/cancelled-popup-request":"請再按一次登入","auth/unauthorized-domain":"這個網址還沒加入 Firebase 的「已授權網域」","auth/operation-not-allowed":"Firebase 還沒開啟 Google 登入"};
-  $("liErr").textContent=m[x.code]||("登入失敗："+x.code);
- }
+ authBusy=true;$("liBtn").disabled=true;$("liBtn2").disabled=true;
+ try{
+  if(redirect){await C.U.signInWithRedirect(C.auth,pr);return}
+  await C.U.signInWithPopup(C.auth,pr);
+ }catch(x){
+  var soft={"auth/popup-blocked":1,"auth/cancelled-popup-request":1,"auth/operation-not-supported-in-this-environment":1,"auth/web-storage-unsupported":1};
+  if(!redirect&&soft[x.code]){try{await C.U.signInWithRedirect(C.auth,pr);return}catch(y){x=y}}
+  var m={"auth/popup-closed-by-user":"登入視窗被關閉了，請再試一次","auth/unauthorized-domain":"這個網址還沒加入 Firebase 的「已授權網域」","auth/operation-not-allowed":"Firebase 還沒開啟 Google 登入","auth/network-request-failed":"網路連線失敗"};
+  $("liErr").textContent=(m[x.code]||"登入失敗")+"（"+x.code+"）";
+ }finally{authBusy=false;$("liBtn").disabled=false;$("liBtn2").disabled=false}
 }
-$("liBtn").onclick=function(){if(C)auth()};
+$("liBtn").onclick=function(){if(C)auth(false)};
+$("liBtn2").onclick=function(){if(C)auth(true)};
 $("outBtn").onclick=function(){if(C)C.U.signOut(C.auth)};
 $("setBtn").onclick=function(){$("liErr").textContent="";status();$("login").style.display="flex"};
 $("setClose").onclick=function(){$("login").style.display="none"};
